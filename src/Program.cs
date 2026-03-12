@@ -1,5 +1,5 @@
 // SPDX-License-Identifier: GPL-3.0-or-later
-// (C) Copyright 2025 Greg Whiteley
+// (C) Copyright 2025-2026 Greg Whiteley
 
 using System.CommandLine;
 
@@ -93,6 +93,20 @@ sealed internal class Program
                     Console.WriteLine($"Sent stop to {solution}");
             });
         }, solutionArgument, waitFlag);
+
+        ////////////////////////////////////////////////////////////////////////
+        var compileCommandsCommand = new Command("compile_commands", "Generate the compile_commands.json.")
+        {
+        };
+        compileCommandsCommand.AddArgument(solutionArgument);
+        rootCommand.AddCommand(compileCommandsCommand);
+
+        compileCommandsCommand.SetHandler((solution) => {
+            return WithEnv(solution, (env) => {
+                env.GenerateCompileCommands();
+                Console.WriteLine($"Sent generate to {solution}");
+            });
+        }, solutionArgument);
 
         ////////////////////////////////////////////////////////////////////////
         return rootCommand.Invoke(args);

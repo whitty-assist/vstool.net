@@ -1,5 +1,5 @@
 // SPDX-License-Identifier: GPL-3.0-or-later
-// (C) Copyright 2025 Greg Whiteley
+// (C) Copyright 2025-2026 Greg Whiteley
 using System.Runtime.Versioning;
 
 namespace VsTool;
@@ -12,6 +12,7 @@ interface Solution
     void Build(bool Wait = false);
     void Stop(bool Wait = false);
     void Go(bool Wait = false);
+    void GenerateCompileCommands();
 };
 
 [SupportedOSPlatform("windows")]
@@ -19,6 +20,8 @@ abstract class DTE : Solution
 {
     internal abstract EnvDTE.Debugger Debugger();
     internal abstract EnvDTE.SolutionBuild SolutionBuild();
+    internal abstract EnvDTE.Commands Commands();
+    internal abstract void ExecuteCommand(string Name, string Args="");
 
     void Solution.Build(bool wait)
     {
@@ -33,6 +36,12 @@ abstract class DTE : Solution
     void Solution.Go(bool wait)
     {
         Debugger().Go(wait);
+    }
+
+    void Solution.GenerateCompileCommands()
+    {
+        var _ = Commands().Item("ProjectandSolutionContextMenus.Project.ClangPowerTools.ExportCompilationDatabase");
+        ExecuteCommand("ProjectandSolutionContextMenus.Project.ClangPowerTools.ExportCompilationDatabase");
     }
 }
 
@@ -50,6 +59,16 @@ sealed class DTE100 : DTE
     internal override EnvDTE.Debugger Debugger()
     {
         return m_sln.DTE.Debugger;
+    }
+
+    internal override EnvDTE.Commands Commands()
+    {
+        return m_sln.DTE.Commands;
+    }
+
+    internal override void ExecuteCommand(string Name, string Args)
+    {
+        m_sln.DTE.ExecuteCommand(Name, Args);
     }
 
     internal override EnvDTE.SolutionBuild SolutionBuild()
@@ -71,6 +90,16 @@ sealed class DTE80 : DTE
     internal override EnvDTE.Debugger Debugger()
     {
         return m_sln.DTE.Debugger;
+    }
+
+    internal override void ExecuteCommand(string Name, string Args)
+    {
+        m_sln.DTE.ExecuteCommand(Name, Args);
+    }
+
+    internal override EnvDTE.Commands Commands()
+    {
+        return m_sln.DTE.Commands;
     }
 
     internal override EnvDTE.SolutionBuild SolutionBuild()
@@ -138,6 +167,7 @@ public class Env
     public void Build(bool Wait = false) => m_solution.Build(Wait);
     public void Stop(bool Wait = false) => m_solution.Stop(Wait);
     public void Go(bool Wait = false) => m_solution.Go(Wait);
+    public void GenerateCompileCommands() => m_solution.GenerateCompileCommands();
 
     private string m_path;
     private Solution m_solution;
