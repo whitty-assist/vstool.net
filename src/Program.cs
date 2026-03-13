@@ -109,6 +109,26 @@ sealed internal class Program
         }, solutionArgument);
 
         ////////////////////////////////////////////////////////////////////////
+        var listCommandsCommand = new Command("list_commands", "list commands.")
+        {
+        };
+        listCommandsCommand.AddArgument(solutionArgument);
+
+        var commandQueryArgument = new Argument<string>(
+            name: "query",
+            description: "optional query to filter listed arguments",
+            getDefaultValue: () => string.Empty);
+        listCommandsCommand.AddArgument(commandQueryArgument);
+
+        rootCommand.AddCommand(listCommandsCommand);
+
+        listCommandsCommand.SetHandler((solution, query) => {
+            return WithEnv(solution, (env) => {
+                env.ListCommands(query);
+            });
+        }, solutionArgument, commandQueryArgument);
+
+        ////////////////////////////////////////////////////////////////////////
         return rootCommand.Invoke(args);
     }
 }

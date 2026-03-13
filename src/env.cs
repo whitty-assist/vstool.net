@@ -12,7 +12,9 @@ interface Solution
     void Build(bool Wait = false);
     void Stop(bool Wait = false);
     void Go(bool Wait = false);
+
     void GenerateCompileCommands();
+    void ListCommands(string Query = "");
 };
 
 [SupportedOSPlatform("windows")]
@@ -42,6 +44,22 @@ abstract class DTE : Solution
     {
         var _ = Commands().Item("ProjectandSolutionContextMenus.Project.ClangPowerTools.ExportCompilationDatabase");
         ExecuteCommand("ProjectandSolutionContextMenus.Project.ClangPowerTools.ExportCompilationDatabase");
+    }
+
+    void Solution.ListCommands(string Query)
+    {
+        // Cache commands collection to avoid repeated COM calls
+        var commandsCollection = Commands();
+        var commandsList = commandsCollection.Cast<EnvDTE.Command>()
+            .Where(c => !string.IsNullOrEmpty(c.Name))
+            .Where(c => string.IsNullOrEmpty(Query) || c.Name.Contains(Query, System.StringComparison.OrdinalIgnoreCase))
+            .Select(c => c.Name)
+            .ToList();
+
+        foreach (var commandName in commandsList)
+        {
+            Console.WriteLine($"{commandName}");
+        }
     }
 }
 
@@ -168,6 +186,7 @@ public class Env
     public void Stop(bool Wait = false) => m_solution.Stop(Wait);
     public void Go(bool Wait = false) => m_solution.Go(Wait);
     public void GenerateCompileCommands() => m_solution.GenerateCompileCommands();
+    public void ListCommands(string Query = "") => m_solution.ListCommands(Query);
 
     private string m_path;
     private Solution m_solution;
