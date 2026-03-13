@@ -15,6 +15,7 @@ interface Solution
 
     void GenerateCompileCommands();
     void ListCommands(string Query = "");
+    void Attach(string query = "", string type="Native", bool dryRun = false);
 };
 
 [SupportedOSPlatform("windows")]
@@ -59,6 +60,44 @@ abstract class DTE : Solution
         foreach (var commandName in commandsList)
         {
             Console.WriteLine($"{commandName}");
+        }
+    }
+
+    void Solution.Attach(string query, string type, bool dryRun)
+    {
+        // Filter processes by query if provided.
+        // Then filter by program type if provided.
+        var candidates = Debugger().LocalProcesses
+            .OfType<EnvDTE.Process>()
+            .SelectMany(proc => proc.Programs.OfType<EnvDTE.Program>()
+                .Select(prog => new { Process = proc, Program = prog }))
+            .Where(item => string.IsNullOrEmpty(query) ||
+                   item.Process.Name.Contains(query, System.StringComparison.OrdinalIgnoreCase))
+            .Where(item => string.IsNullOrEmpty(type) ||
+                   item.Program.Name.StartsWith(type, System.StringComparison.OrdinalIgnoreCase))
+            .ToList();
+
+        if (candidates.Count == 0)
+        {
+            throw new NoMatchingProcessException(query);
+        }
+
+        if (candidates.Count == 1)
+        {
+            var item = candidates[0];
+            Console.WriteLine($"Attaching to: \"{item.Process.Name}\" pid={item.Process.ProcessID} type={item.Program.Name}");
+            if (!dryRun)
+                item.Process.Attach();
+            else
+                Console.WriteLine("Dry run - not attaching");
+            return;
+        }
+
+        // Multiple matches - show options to user
+        Console.WriteLine($"Found {candidates.Count} matching processes:");
+        foreach (var item in candidates)
+        {
+            Console.WriteLine($"p={item.Process.Name} pid={item.Process.ProcessID} type={item.Program.Name} IsBeingDebugged={item.Program.IsBeingDebugged}");
         }
     }
 }
@@ -135,6 +174,13 @@ public sealed class NotRunningException : Exception
     private NotRunningException() : base() {}
 }
 
+public sealed class NoMatchingProcessException : Exception
+{
+    public NoMatchingProcessException(string query) : base($"No matching processes found for query: '{query}'") {}
+    private NoMatchingProcessException() : base("No matching processes found") {}
+    public NoMatchingProcessException(string query, Exception inner) : base($"No matching processes found for query: '{query}'", inner) {}
+}
+
 public class Env
 {
 #region Ctor & Destructor
@@ -185,8 +231,13 @@ public class Env
     public void Build(bool Wait = false) => m_solution.Build(Wait);
     public void Stop(bool Wait = false) => m_solution.Stop(Wait);
     public void Go(bool Wait = false) => m_solution.Go(Wait);
+
     public void GenerateCompileCommands() => m_solution.GenerateCompileCommands();
+
     public void ListCommands(string Query = "") => m_solution.ListCommands(Query);
+
+    public void Attach(string query = "", string type="Native", bool dryRun = false)
+        => m_solution.Attach(query: query, type: type, dryRun: dryRun);
 
     private string m_path;
     private Solution m_solution;

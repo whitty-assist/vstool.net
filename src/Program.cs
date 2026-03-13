@@ -34,6 +34,10 @@ sealed internal class Program
             name: "--wait",
             description: "Wait for completion.");
 
+        var dryRunFlag = new Option<bool>(
+            name: "--dry-run",
+            description: "Don't actually proceed, just print.");
+
         var solutionArgument = new Argument<string>(
             name: "solution",
             description: "Path to solution.");
@@ -127,6 +131,34 @@ sealed internal class Program
                 env.ListCommands(query);
             });
         }, solutionArgument, commandQueryArgument);
+
+
+        ////////////////////////////////////////////////////////////////////////
+        var attachCommand = new Command("attach", "Attach debugger to running process.")
+        {
+            dryRunFlag
+        };
+        attachCommand.AddArgument(solutionArgument);
+
+        var processQueryArgument = new Argument<string>(
+            name: "process",
+            description: "query to find required process",
+            getDefaultValue: () => string.Empty);
+        attachCommand.AddArgument(processQueryArgument);
+
+        var processTypeQueryArgument = new Argument<string>(
+            name: "type",
+            description: "optional process type to filter on - eg \"Native\"",
+            getDefaultValue: () => "Native");
+        attachCommand.AddArgument(processTypeQueryArgument);
+
+        rootCommand.AddCommand(attachCommand);
+
+        attachCommand.SetHandler((solution, query, type, dryRun) => {
+            return WithEnv(solution, (env) => {
+                env.Attach(query, type, dryRun);
+            });
+        }, solutionArgument, processQueryArgument, processTypeQueryArgument, dryRunFlag);
 
         ////////////////////////////////////////////////////////////////////////
         return rootCommand.Invoke(args);
