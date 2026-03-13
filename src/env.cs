@@ -23,11 +23,24 @@ interface Solution
 [SupportedOSPlatform("windows")]
 abstract class DTE : Solution
 {
-    internal abstract EnvDTE.Debugger Debugger();
     internal abstract EnvDTE.SolutionBuild SolutionBuild();
-    internal abstract EnvDTE.Commands Commands();
+    internal abstract EnvDTE.DTE TheDTE();
     internal abstract EnvDTE80.ToolWindows ToolWindows();
-    internal abstract void ExecuteCommand(string Name, string Args="");
+
+    #region DTE Adapters
+    internal EnvDTE.Commands Commands()
+    {
+        return TheDTE().Commands;
+    }
+    internal EnvDTE.Debugger Debugger()
+    {
+        return TheDTE().Debugger;
+    }
+    internal void ExecuteCommand(string Name, string Args = "")
+    {
+        TheDTE().ExecuteCommand(Name, Args);
+    }
+    #endregion DTE Adapters
 
     void Solution.Build(bool wait)
     {
@@ -128,26 +141,17 @@ sealed class DTE100 : DTE
 
     EnvDTE100.Solution4 m_sln;
 
-    internal override EnvDTE.Debugger Debugger()
-    {
-        return m_sln.DTE.Debugger;
-    }
-
     internal override ToolWindows ToolWindows()
     {
         var dte2 = (EnvDTE80.DTE2)m_sln.DTE;
         return dte2.ToolWindows;
     }
 
-    internal override EnvDTE.Commands Commands()
+    internal override EnvDTE.DTE TheDTE()
     {
-        return m_sln.DTE.Commands;
+        return m_sln.DTE;
     }
 
-    internal override void ExecuteCommand(string Name, string Args)
-    {
-        m_sln.DTE.ExecuteCommand(Name, Args);
-    }
 
     internal override EnvDTE.SolutionBuild SolutionBuild()
     {
@@ -165,24 +169,14 @@ sealed class DTE80 : DTE
 
     EnvDTE80.DTE2 m_sln;
 
-    internal override EnvDTE.Debugger Debugger()
-    {
-        return m_sln.DTE.Debugger;
-    }
-
-    internal override ToolWindows ToolWindows()
+    internal override EnvDTE80.ToolWindows ToolWindows()
     {
         return m_sln.ToolWindows;
     }
 
-    internal override void ExecuteCommand(string Name, string Args)
+    internal override EnvDTE.DTE TheDTE()
     {
-        m_sln.DTE.ExecuteCommand(Name, Args);
-    }
-
-    internal override EnvDTE.Commands Commands()
-    {
-        return m_sln.DTE.Commands;
+        return m_sln.DTE;
     }
 
     internal override EnvDTE.SolutionBuild SolutionBuild()
