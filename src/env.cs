@@ -1,5 +1,7 @@
 // SPDX-License-Identifier: GPL-3.0-or-later
 // (C) Copyright 2025-2026 Greg Whiteley
+using EnvDTE;
+using EnvDTE80;
 using System.Runtime.Versioning;
 
 namespace VsTool;
@@ -24,6 +26,7 @@ abstract class DTE : Solution
     internal abstract EnvDTE.Debugger Debugger();
     internal abstract EnvDTE.SolutionBuild SolutionBuild();
     internal abstract EnvDTE.Commands Commands();
+    internal abstract EnvDTE80.ToolWindows ToolWindows();
     internal abstract void ExecuteCommand(string Name, string Args="");
 
     void Solution.Build(bool wait)
@@ -41,10 +44,22 @@ abstract class DTE : Solution
         Debugger().Go(wait);
     }
 
+    private const string ClangPowerToolsCommand = "ProjectandSolutionContextMenus.Project.ClangPowerTools.ExportCompilationDatabase";
+
     void Solution.GenerateCompileCommands()
     {
-        var _ = Commands().Item("ProjectandSolutionContextMenus.Project.ClangPowerTools.ExportCompilationDatabase");
-        ExecuteCommand("ProjectandSolutionContextMenus.Project.ClangPowerTools.ExportCompilationDatabase");
+        try
+        {
+            var _ = Commands().Item(ClangPowerToolsCommand);
+        }
+        catch (ArgumentException ex)
+        {
+            throw new ClangPowerToolsNotFoundException("Clang Power Tools command not found. Please ensure Clang Power Tools extension is installed.", ex);
+        }
+
+        ToolWindows().SolutionExplorer.UIHierarchyItems.Item(1).Select(vsUISelectionType.vsUISelectionTypeSelect);
+
+        ExecuteCommand(ClangPowerToolsCommand);
     }
 
     void Solution.ListCommands(string Query)
@@ -118,6 +133,12 @@ sealed class DTE100 : DTE
         return m_sln.DTE.Debugger;
     }
 
+    internal override ToolWindows ToolWindows()
+    {
+        var dte2 = (EnvDTE80.DTE2)m_sln.DTE;
+        return dte2.ToolWindows;
+    }
+
     internal override EnvDTE.Commands Commands()
     {
         return m_sln.DTE.Commands;
@@ -147,6 +168,11 @@ sealed class DTE80 : DTE
     internal override EnvDTE.Debugger Debugger()
     {
         return m_sln.DTE.Debugger;
+    }
+
+    internal override ToolWindows ToolWindows()
+    {
+        return m_sln.ToolWindows;
     }
 
     internal override void ExecuteCommand(string Name, string Args)
@@ -179,6 +205,13 @@ public sealed class NoMatchingProcessException : Exception
     public NoMatchingProcessException(string query) : base($"No matching processes found for query: '{query}'") {}
     private NoMatchingProcessException() : base("No matching processes found") {}
     public NoMatchingProcessException(string query, Exception inner) : base($"No matching processes found for query: '{query}'", inner) {}
+}
+
+public sealed class ClangPowerToolsNotFoundException : Exception
+{
+    public ClangPowerToolsNotFoundException() : base("Clang Power Tools command not found. Please ensure Clang Power Tools extension is installed.") {}
+    private ClangPowerToolsNotFoundException(string message) : base(message) {}
+    public ClangPowerToolsNotFoundException(string message, Exception inner) : base(message, inner) {}
 }
 
 public class Env
