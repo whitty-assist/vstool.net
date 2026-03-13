@@ -105,10 +105,16 @@ sealed internal class Program
         compileCommandsCommand.AddArgument(solutionArgument);
         rootCommand.AddCommand(compileCommandsCommand);
 
+        var ageArgument = new Argument<uint>(
+            name: "age",
+            description: "if the compile database is older than the solution by \"age\" minute, rebuild",
+            getDefaultValue: () => 10);
+        compileCommandsCommand.AddArgument(ageArgument);
+
         compileCommandsCommand.SetHandler((solution) => {
             return WithEnv(solution, (env) => {
-                env.GenerateCompileCommands();
-                Console.WriteLine($"Sent generate to {solution}");
+                if (env.GenerateCompileCommands(TimeSpan.FromMinutes(10)))
+                    Console.WriteLine($"Sent generate to {solution}");
             });
         }, solutionArgument);
 

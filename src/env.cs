@@ -15,7 +15,7 @@ interface Solution
     void Stop(bool Wait = false);
     void Go(bool Wait = false);
 
-    void GenerateCompileCommands();
+    bool GenerateCompileCommands(string path, TimeSpan maxAge);
     void ListCommands(string Query = "");
     void Attach(string query = "", string type="Native", bool dryRun = false);
 };
@@ -59,8 +59,30 @@ abstract class DTE : Solution
 
     private const string ClangPowerToolsCommand = "ProjectandSolutionContextMenus.Project.ClangPowerTools.ExportCompilationDatabase";
 
-    void Solution.GenerateCompileCommands()
+    bool Solution.GenerateCompileCommands(string solutionFile, TimeSpan maxAge)
     {
+        var compileCommandsPath = Path.Combine(Path.GetDirectoryName(solutionFile) ?? "", "compile_commands.json");
+
+        if (File.Exists(compileCommandsPath))
+        {
+            var solutionTimestamp = File.GetLastWriteTime(solutionFile);
+            var compileCommandsTimestamp = File.GetLastWriteTime(compileCommandsPath);
+            var commandsRelativeAge = solutionTimestamp - compileCommandsTimestamp;
+            var commandsAge = DateTime.Now - compileCommandsTimestamp;
+
+            if (commandsRelativeAge < TimeSpan.Zero)
+            {
+                Console.WriteLine("Compile commands are newer than solution.");
+                return false;
+            }
+
+            if (commandsRelativeAge < maxAge && commandsAge < maxAge)
+            {
+                Console.WriteLine("Commands need update, but waiting {1} minutes: age: {0:f1} minutes.", commandsAge.TotalMinutes, maxAge.TotalMinutes);
+                return false;
+            }
+        }
+
         try
         {
             var _ = Commands().Item(ClangPowerToolsCommand);
@@ -73,6 +95,8 @@ abstract class DTE : Solution
         ToolWindows().SolutionExplorer.UIHierarchyItems.Item(1).Select(vsUISelectionType.vsUISelectionTypeSelect);
 
         ExecuteCommand(ClangPowerToolsCommand);
+
+        return true;
     }
 
     void Solution.ListCommands(string Query)
@@ -259,7 +283,7 @@ public class Env
     public void Stop(bool Wait = false) => m_solution.Stop(Wait);
     public void Go(bool Wait = false) => m_solution.Go(Wait);
 
-    public void GenerateCompileCommands() => m_solution.GenerateCompileCommands();
+    public bool GenerateCompileCommands(TimeSpan maxAge) => m_solution.GenerateCompileCommands(m_path, maxAge);
 
     public void ListCommands(string Query = "") => m_solution.ListCommands(Query);
 
