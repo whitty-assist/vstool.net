@@ -59,6 +59,27 @@ sealed internal class Program
         File.SetLastWriteTimeUtc(database, started);
     }
 
+    [System.Diagnostics.CodeAnalysis.SuppressMessage("Usage", "CA1031:catch a more specific allowed exception type, or rethrow the exception", Justification = "We're just squashing it for the CLI.")]
+    private static Task<int> ReloadIfRequired(string solution, bool dryRun)
+    {
+        try
+        {
+            // Checked before connecting to Visual Studio, to be quick when there's nothing to do
+            var state = VsTool.ReloadState.Load(solution);
+            if (state.Changed().Count == 0)
+            {
+                Console.WriteLine("Nothing to reload.");
+                return Task.FromResult(0);
+            }
+            return WithEnv(solution, (env) => env.ReloadChanged(state, dryRun));
+        }
+        catch (Exception e)
+        {
+            Console.WriteLine($"Failure: {e.Message}");
+        }
+        return Task.FromResult(1);
+    }
+
     private static int Main(string[] args)
     {
         var waitFlag = new Option<bool>(
@@ -170,30 +191,40 @@ sealed internal class Program
         }, solutionArgument, ifRequiredFlag, waitFlag, timeoutOption);
 
         ////////////////////////////////////////////////////////////////////////
-        var inPlaceFlag = new Option<bool>(
-            name: "--in-place",
-            description: "Ask the project to reload itself, without unloading it.");
+        var reloadIfRequiredFlag = new Option<bool>(
+            name: "--if-required",
+            description: "Reload whatever has changed since Visual Studio loaded it.");
 
-        var reloadCommand = new Command("reload", "Experimental: reload one project.")
+        var reloadCommand = new Command("reload", "Experimental: reload a project, or whatever has changed.")
         {
             dryRunFlag,
-            inPlaceFlag
+            reloadIfRequiredFlag
         };
         reloadCommand.AddArgument(solutionArgument);
 
         var projectArgument = new Argument<string>(
             name: "project",
-            description: "Name of the project, as shown in Solution Explorer.");
+            description: "Name of the project, as shown in Solution Explorer. Not used with --if-required.",
+            getDefaultValue: () => string.Empty);
         reloadCommand.AddArgument(projectArgument);
         rootCommand.AddCommand(reloadCommand);
 
-        reloadCommand.SetHandler((solution, project, dryRun, inPlace) => {
+        reloadCommand.SetHandler((solution, project, dryRun, ifRequired) => {
+            if (ifRequired != string.IsNullOrEmpty(project))
+            {
+                Console.WriteLine("Failure: give either a project name or --if-required");
+                return Task.FromResult(1);
+            }
+            if (ifRequired)
+            {
+                return ReloadIfRequired(solution, dryRun);
+            }
             return WithEnv(solution, (env) => {
-                env.Reload(project, dryRun, inPlace);
-                if (!dryRun && !inPlace)
+                env.Reload(project, dryRun);
+                if (!dryRun)
                     Console.WriteLine($"Reloaded {project}");
             });
-        }, solutionArgument, projectArgument, dryRunFlag, inPlaceFlag);
+        }, solutionArgument, projectArgument, dryRunFlag, reloadIfRequiredFlag);
 
         ////////////////////////////////////////////////////////////////////////
         var listCommandsCommand = new Command("list_commands", "list commands.")

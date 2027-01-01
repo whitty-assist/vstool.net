@@ -2,6 +2,7 @@
 // (C) Copyright 2025-2026 Greg Whiteley
 using EnvDTE;
 using EnvDTE80;
+using System.Runtime.InteropServices;
 using System.Runtime.Versioning;
 
 namespace VsTool;
@@ -17,7 +18,8 @@ interface Solution
 
     void GenerateCompileCommands();
     void ListCommands(string Query = "");
-    void Reload(string project, bool dryRun = false, bool inPlace = false);
+    void Reload(string project, bool dryRun = false);
+    void ReloadChanged(ReloadState state, bool dryRun = false);
     void Attach(string query = "", string type="Native", bool dryRun = false);
 };
 
@@ -79,20 +81,11 @@ abstract class DTE : Solution
     private const string SolutionFolderKind = "{66A26720-8FB5-11D2-AA7E-00C04F688DDE}";
 
     // Experimental: reload one project by unloading and reloading it
-    void Solution.Reload(string project, bool dryRun, bool inPlace)
+    void Solution.Reload(string project, bool dryRun)
     {
         if (Debugger().CurrentMode != dbgDebugMode.dbgDesignMode)
         {
             throw new InvalidOperationException("Stop the debugger before reloading");
-        }
-
-        if (inPlace)
-        {
-            var node = FindProject(ToolWindows().SolutionExplorer.UIHierarchyItems.Item(1), project)
-                ?? throw new ArgumentException($"No project named '{project}' in Solution Explorer");
-            var target = node.Object as EnvDTE.Project ?? ((EnvDTE.ProjectItem)node.Object).SubProject;
-            InPlaceReload.Run(TheDTE(), target.UniqueName, dryRun);
-            return;
         }
 
         SelectProject(project);
@@ -125,6 +118,122 @@ abstract class DTE : Solution
         }
     }
 
+    // Reload whatever has been written since Visual Studio loaded it
+    void Solution.ReloadChanged(ReloadState state, bool dryRun)
+    {
+        // Dated from before checking, so that later writes are seen next time
+        var checkedAt = DateTime.UtcNow;
+        var started = StartTime();
+
+        var changed = state.Changed();
+        var stale = changed.Where(f => File.GetLastWriteTimeUtc(f) > started).ToList();
+        if (stale.Count == 0)
+        {
+            Console.WriteLine("Nothing to reload.");
+        }
+
+        if (dryRun)
+        {
+            stale.ForEach(f => Console.WriteLine($"Dry run - would reload for {f}"));
+            return;
+        }
+
+        // The rest were written before Visual Studio started
+        foreach (var file in changed.Except(stale))
+        {
+            state.MarkCurrent(file, checkedAt);
+        }
+        state.Save();
+
+        if (stale.Contains(state.Solution))
+        {
+            ReloadSolution(state.Solution);
+            foreach (var file in state.Files())
+            {
+                state.MarkCurrent(file, checkedAt);
+            }
+            state.Save();
+            return;
+        }
+
+        foreach (var file in stale)
+        {
+            var name = ProjectName(file);
+            if (name is null)
+            {
+                Console.WriteLine($"Skipping {file}, it is not loaded");
+            }
+            else
+            {
+                ((Solution)this).Reload(name);
+                Console.WriteLine($"Reloaded {name}");
+            }
+            state.MarkCurrent(file, checkedAt);
+            state.Save();
+        }
+    }
+
+    [DllImport("user32.dll")]
+    [DefaultDllImportSearchPaths(DllImportSearchPath.System32)]
+    private static extern uint GetWindowThreadProcessId(IntPtr window, out uint processId);
+
+    private DateTime StartTime()
+    {
+        _ = GetWindowThreadProcessId((IntPtr)TheDTE().MainWindow.HWnd, out var processId);
+        using var process = System.Diagnostics.Process.GetProcessById((int)processId);
+        return process.StartTime.ToUniversalTime();
+    }
+
+    private void ReloadSolution(string path)
+    {
+        if (Debugger().CurrentMode != dbgDebugMode.dbgDesignMode)
+        {
+            throw new InvalidOperationException("Stop the debugger before reloading");
+        }
+
+        var dte = TheDTE();
+        var unsaved = dte.Documents.Cast<EnvDTE.Document>().Where(d => !d.Saved).Select(d => d.Name).ToList();
+        if (unsaved.Count > 0)
+        {
+            throw new InvalidOperationException($"Save these before reloading the solution: {string.Join(", ", unsaved)}");
+        }
+
+        var startup = dte.Solution.SolutionBuild.StartupProjects as object[];
+
+        // Without saving, so the regenerated files aren't overwritten
+        dte.Solution.Close(false);
+        dte.Solution.Open(path);
+        Console.WriteLine($"Reloaded {path}");
+
+        if (startup is { Length: > 0 })
+        {
+            dte.Solution.SolutionBuild.StartupProjects = startup.Length == 1 ? startup[0] : startup;
+        }
+    }
+
+    private string? ProjectName(string path)
+    {
+        var root = ToolWindows().SolutionExplorer.UIHierarchyItems.Item(1);
+        return FindProject(root, (_, project) => string.Equals(FullName(project), path, StringComparison.OrdinalIgnoreCase))?.Name;
+    }
+
+    // Not available for every kind of project, such as unloaded ones
+    private static string? FullName(EnvDTE.Project? project)
+    {
+        try
+        {
+            return project?.FullName;
+        }
+        catch (NotImplementedException)
+        {
+            return null;
+        }
+        catch (COMException)
+        {
+            return null;
+        }
+    }
+
     // These commands act on the selection in the active window, so report
     // what Visual Studio has selected if one can't be run
     private void ExecuteSelectionCommand(string command)
@@ -144,13 +253,14 @@ abstract class DTE : Solution
         var explorer = ToolWindows().SolutionExplorer;
         ((Window)explorer.Parent).Activate();
         var root = explorer.UIHierarchyItems.Item(1);
-        var item = FindProject(root, name)
+        var item = FindProject(root, (child, _) => string.Equals(child.Name, name, StringComparison.OrdinalIgnoreCase)
+                                            || child.Name.StartsWith(name + " (", StringComparison.OrdinalIgnoreCase))
             ?? throw new ArgumentException($"No project named '{name}' in Solution Explorer");
         item.Select(vsUISelectionType.vsUISelectionTypeSelect);
     }
 
     // Searches solution folders, but not the contents of projects
-    private static UIHierarchyItem? FindProject(UIHierarchyItem parent, string name)
+    private static UIHierarchyItem? FindProject(UIHierarchyItem parent, Func<UIHierarchyItem, EnvDTE.Project?, bool> matches)
     {
         var children = parent.UIHierarchyItems;
         children.Expanded = true;
@@ -159,12 +269,11 @@ abstract class DTE : Solution
             var project = child.Object as EnvDTE.Project ?? (child.Object as EnvDTE.ProjectItem)?.SubProject;
             if (project?.Kind == SolutionFolderKind)
             {
-                var found = FindProject(child, name);
+                var found = FindProject(child, matches);
                 if (found is not null)
                     return found;
             }
-            else if (string.Equals(child.Name, name, StringComparison.OrdinalIgnoreCase)
-                     || child.Name.StartsWith(name + " (", StringComparison.OrdinalIgnoreCase))
+            else if (matches(child, project))
             {
                 return child;
             }
@@ -360,8 +469,9 @@ public class Env
 
     public void ListCommands(string Query = "") => m_solution.ListCommands(Query);
 
-    public void Reload(string project, bool dryRun = false, bool inPlace = false)
-        => m_solution.Reload(project, dryRun, inPlace);
+    public void Reload(string project, bool dryRun = false) => m_solution.Reload(project, dryRun);
+
+    internal void ReloadChanged(ReloadState state, bool dryRun = false) => m_solution.ReloadChanged(state, dryRun);
 
     public void Attach(string query = "", string type="Native", bool dryRun = false)
         => m_solution.Attach(query: query, type: type, dryRun: dryRun);

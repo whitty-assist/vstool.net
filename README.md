@@ -15,6 +15,17 @@ CMake, so regenerate the projects first, for example with
 The export carries on in Visual Studio after the command returns. Add `--wait`
 to block until it has finished, failing after `--timeout` seconds (default 600).
 
+## reload (experimental)
+
+    vstool.net reload --if-required build/project.sln
+
+Reloads, in the running Visual Studio, each project whose file has been written
+since Visual Studio started or since this command last reloaded it. If the
+solution file has changed the whole solution is closed and reopened. Use
+`--dry-run` to see what it would do, or give a project name in place of
+`--if-required` to reload just that one. What has been reloaded is recorded
+under the `.vs` directory next to the solution.
+
 Lots of TODO's
 
  * Check for [running objects](https://github.com/whitty/win32olerot/)
