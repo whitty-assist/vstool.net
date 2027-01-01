@@ -12,7 +12,8 @@ truncated, or when the solution or one of its projects is newer. It does not run
 CMake, so regenerate the projects first, for example with
 `cmake --build build --target ZERO_CHECK`.
 
-The export carries on in Visual Studio after the command returns.
+The export carries on in Visual Studio after the command returns. Add `--wait`
+to block until it has finished, failing after `--timeout` seconds (default 600).
 
 Lots of TODO's
 

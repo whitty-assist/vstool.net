@@ -45,6 +45,20 @@ sealed internal class Program
         return false;
     }
 
+    private static void GenerateAndWait(VsTool.Env env, string solution, TimeSpan timeout)
+    {
+        var database = VsTool.CompileDatabase.PathFor(solution);
+        var previousWrite = File.GetLastWriteTimeUtc(database);
+        var started = DateTime.UtcNow;
+
+        env.GenerateCompileCommands();
+        VsTool.CompileDatabase.WaitForExport(database, previousWrite, timeout, TimeSpan.FromMilliseconds(500));
+
+        // Date the database from the start of the export, so that a project
+        // changed while it ran is seen as newer by --if-required
+        File.SetLastWriteTimeUtc(database, started);
+    }
+
     private static int Main(string[] args)
     {
         var waitFlag = new Option<bool>(
@@ -120,14 +134,21 @@ sealed internal class Program
             name: "--if-required",
             description: "Only generate if the solution or a project is newer than compile_commands.json.");
 
+        var timeoutOption = new Option<uint>(
+            name: "--timeout",
+            description: "Seconds to wait for the export, with --wait.",
+            getDefaultValue: () => 600);
+
         var compileCommandsCommand = new Command("compile_commands", "Generate the compile_commands.json.")
         {
-            ifRequiredFlag
+            ifRequiredFlag,
+            waitFlag,
+            timeoutOption
         };
         compileCommandsCommand.AddArgument(solutionArgument);
         rootCommand.AddCommand(compileCommandsCommand);
 
-        compileCommandsCommand.SetHandler((solution, ifRequired) => {
+        compileCommandsCommand.SetHandler((solution, ifRequired, wait, timeout) => {
             // Checked before connecting to Visual Studio, to be quick when there's nothing to do
             if (ifRequired && IsUpToDate(solution))
             {
@@ -135,10 +156,18 @@ sealed internal class Program
                 return Task.FromResult(0);
             }
             return WithEnv(solution, (env) => {
-                env.GenerateCompileCommands();
-                Console.WriteLine($"Sent generate to {solution}");
+                if (wait)
+                {
+                    GenerateAndWait(env, solution, TimeSpan.FromSeconds(timeout));
+                    Console.WriteLine($"Generated compile_commands.json for {solution}");
+                }
+                else
+                {
+                    env.GenerateCompileCommands();
+                    Console.WriteLine($"Sent generate to {solution}");
+                }
             });
-        }, solutionArgument, ifRequiredFlag);
+        }, solutionArgument, ifRequiredFlag, waitFlag, timeoutOption);
 
         ////////////////////////////////////////////////////////////////////////
         var listCommandsCommand = new Command("list_commands", "list commands.")

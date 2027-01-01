@@ -1,6 +1,7 @@
 // SPDX-License-Identifier: GPL-3.0-or-later
 // (C) Copyright 2026 Greg Whiteley
 
+using System.Diagnostics;
 using System.Text.Json;
 using System.Text.RegularExpressions;
 using System.Xml.Linq;
@@ -49,7 +50,34 @@ internal static class CompileDatabase
         }
 
         // A failed or interrupted export leaves a truncated or empty database
-        return HasEntries(database) ? null : $"'{database}' is incomplete or empty";
+        return CountEntries(database) > 0 ? null : $"'{database}' is incomplete or empty";
+    }
+
+    // Blocks until an export has rewritten the database and finished.
+    // previousWrite is the database's write time from before the export started.
+    public static void WaitForExport(string database, DateTime previousWrite, TimeSpan timeout, TimeSpan pollInterval)
+    {
+        var timer = Stopwatch.StartNew();
+        while (timer.Elapsed < timeout)
+        {
+            Thread.Sleep(pollInterval);
+            if (!File.Exists(database) || File.GetLastWriteTimeUtc(database) == previousWrite)
+            {
+                continue;
+            }
+
+            // It only parses once the closing bracket has been written
+            var entries = CountEntries(database);
+            if (entries > 0)
+            {
+                return;
+            }
+            if (entries == 0)
+            {
+                throw new InvalidDataException("Export produced an empty database, see the Visual Studio output window");
+            }
+        }
+        throw new TimeoutException($"Export did not finish within {timeout.TotalSeconds:f0} seconds");
     }
 
     internal static IEnumerable<string> Projects(string solutionPath)
@@ -66,17 +94,24 @@ internal static class CompileDatabase
         return paths.Select(p => Path.GetFullPath(p.Replace('\\', Path.DirectorySeparatorChar), directory));
     }
 
-    private static bool HasEntries(string database)
+    // Returns null if the database can't be read or is not yet complete
+    private static int? CountEntries(string database)
     {
         try
         {
-            using var stream = File.OpenRead(database);
+            // Must not stop the export from appending to the file
+            using var stream = new FileStream(database, FileMode.Open, FileAccess.Read,
+                                              FileShare.ReadWrite | FileShare.Delete);
             using var json = JsonDocument.Parse(stream);
-            return json.RootElement.ValueKind == JsonValueKind.Array && json.RootElement.GetArrayLength() > 0;
+            return json.RootElement.ValueKind == JsonValueKind.Array ? json.RootElement.GetArrayLength() : null;
         }
         catch (JsonException)
         {
-            return false;
+            return null;
+        }
+        catch (IOException)
+        {
+            return null;
         }
     }
 }

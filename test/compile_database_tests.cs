@@ -69,6 +69,42 @@ public sealed class CompileDatabaseTests : IDisposable
         StringAssert.Contains(CompileDatabase.StaleReason(solution), "incomplete or empty", StringComparison.Ordinal);
     }
 
+    private static void Wait(string database, DateTime previousWrite) =>
+        CompileDatabase.WaitForExport(database, previousWrite, TimeSpan.FromSeconds(2), TimeSpan.FromMilliseconds(20));
+
+    [TestMethod]
+    public void WaitsForExportToFinishWithoutBlockingIt()
+    {
+        var database = Write("compile_commands.json", "[{}]");
+        var export = new Thread(() =>
+        {
+            using var writer = new StreamWriter(database, false, System.Text.Encoding.UTF8);
+            writer.Write("[");
+            writer.Flush();
+            Thread.Sleep(200);
+            writer.Write("{}]");
+        });
+        export.Start();
+
+        Wait(database, Old);
+        Assert.IsTrue(export.Join(TimeSpan.FromSeconds(5)));
+        Assert.IsTrue(File.ReadAllText(database).EndsWith(']'));
+    }
+
+    [TestMethod]
+    public void WaitIgnoresTheOldDatabase()
+    {
+        var database = Write("compile_commands.json", "[{}]");
+        Assert.ThrowsException<TimeoutException>(() => Wait(database, Old));
+    }
+
+    [TestMethod]
+    public void WaitFailsOnAnEmptyExport()
+    {
+        var database = Write("compile_commands.json", "[\r\n]", 10);
+        Assert.ThrowsException<InvalidDataException>(() => Wait(database, Old));
+    }
+
     [TestMethod]
     public void ReadsSlnxProjects()
     {
