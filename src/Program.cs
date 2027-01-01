@@ -28,6 +28,23 @@ sealed internal class Program
         });
     }
 
+    [System.Diagnostics.CodeAnalysis.SuppressMessage("Usage", "CA1031:catch a more specific allowed exception type, or rethrow the exception", Justification = "If in doubt, generate.")]
+    private static bool IsUpToDate(string solution)
+    {
+        try
+        {
+            var reason = VsTool.CompileDatabase.StaleReason(solution);
+            if (reason is null)
+                return true;
+            Console.WriteLine($"Out of date: {reason}");
+        }
+        catch (Exception e)
+        {
+            Console.WriteLine($"Unable to check compile_commands.json: {e.Message}");
+        }
+        return false;
+    }
+
     private static int Main(string[] args)
     {
         var waitFlag = new Option<bool>(
@@ -99,24 +116,29 @@ sealed internal class Program
         }, solutionArgument, waitFlag);
 
         ////////////////////////////////////////////////////////////////////////
+        var ifRequiredFlag = new Option<bool>(
+            name: "--if-required",
+            description: "Only generate if the solution or a project is newer than compile_commands.json.");
+
         var compileCommandsCommand = new Command("compile_commands", "Generate the compile_commands.json.")
         {
+            ifRequiredFlag
         };
         compileCommandsCommand.AddArgument(solutionArgument);
         rootCommand.AddCommand(compileCommandsCommand);
 
-        var ageArgument = new Argument<uint>(
-            name: "age",
-            description: "if the compile database is older than the solution by \"age\" minute, rebuild",
-            getDefaultValue: () => 10);
-        compileCommandsCommand.AddArgument(ageArgument);
-
-        compileCommandsCommand.SetHandler((solution) => {
+        compileCommandsCommand.SetHandler((solution, ifRequired) => {
+            // Checked before connecting to Visual Studio, to be quick when there's nothing to do
+            if (ifRequired && IsUpToDate(solution))
+            {
+                Console.WriteLine("compile_commands.json is up to date.");
+                return Task.FromResult(0);
+            }
             return WithEnv(solution, (env) => {
-                if (env.GenerateCompileCommands(TimeSpan.FromMinutes(10)))
-                    Console.WriteLine($"Sent generate to {solution}");
+                env.GenerateCompileCommands();
+                Console.WriteLine($"Sent generate to {solution}");
             });
-        }, solutionArgument);
+        }, solutionArgument, ifRequiredFlag);
 
         ////////////////////////////////////////////////////////////////////////
         var listCommandsCommand = new Command("list_commands", "list commands.")

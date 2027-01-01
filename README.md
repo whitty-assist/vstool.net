@@ -1,5 +1,19 @@
 A .NET port of my old [vstool ruby](https://github.com/whitty/vstool/) command-line helper.
 
+## compile_commands
+
+Exports `compile_commands.json` next to the solution, using the Clang Power
+Tools extension in the running Visual Studio.
+
+    vstool.net compile_commands --if-required build/project.sln
+
+With `--if-required` it only exports when the database is missing, empty or
+truncated, or when the solution or one of its projects is newer. It does not run
+CMake, so regenerate the projects first, for example with
+`cmake --build build --target ZERO_CHECK`.
+
+The export carries on in Visual Studio after the command returns.
+
 Lots of TODO's
 
  * Check for [running objects](https://github.com/whitty/win32olerot/)
