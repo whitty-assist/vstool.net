@@ -170,9 +170,14 @@ sealed internal class Program
         }, solutionArgument, ifRequiredFlag, waitFlag, timeoutOption);
 
         ////////////////////////////////////////////////////////////////////////
-        var reloadCommand = new Command("reload", "Experimental: unload and reload one project.")
+        var inPlaceFlag = new Option<bool>(
+            name: "--in-place",
+            description: "Ask the project to reload itself, without unloading it.");
+
+        var reloadCommand = new Command("reload", "Experimental: reload one project.")
         {
-            dryRunFlag
+            dryRunFlag,
+            inPlaceFlag
         };
         reloadCommand.AddArgument(solutionArgument);
 
@@ -182,13 +187,13 @@ sealed internal class Program
         reloadCommand.AddArgument(projectArgument);
         rootCommand.AddCommand(reloadCommand);
 
-        reloadCommand.SetHandler((solution, project, dryRun) => {
+        reloadCommand.SetHandler((solution, project, dryRun, inPlace) => {
             return WithEnv(solution, (env) => {
-                env.Reload(project, dryRun);
-                if (!dryRun)
+                env.Reload(project, dryRun, inPlace);
+                if (!dryRun && !inPlace)
                     Console.WriteLine($"Reloaded {project}");
             });
-        }, solutionArgument, projectArgument, dryRunFlag);
+        }, solutionArgument, projectArgument, dryRunFlag, inPlaceFlag);
 
         ////////////////////////////////////////////////////////////////////////
         var listCommandsCommand = new Command("list_commands", "list commands.")

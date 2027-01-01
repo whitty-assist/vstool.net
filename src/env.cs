@@ -17,7 +17,7 @@ interface Solution
 
     void GenerateCompileCommands();
     void ListCommands(string Query = "");
-    void Reload(string project, bool dryRun = false);
+    void Reload(string project, bool dryRun = false, bool inPlace = false);
     void Attach(string query = "", string type="Native", bool dryRun = false);
 };
 
@@ -79,11 +79,20 @@ abstract class DTE : Solution
     private const string SolutionFolderKind = "{66A26720-8FB5-11D2-AA7E-00C04F688DDE}";
 
     // Experimental: reload one project by unloading and reloading it
-    void Solution.Reload(string project, bool dryRun)
+    void Solution.Reload(string project, bool dryRun, bool inPlace)
     {
         if (Debugger().CurrentMode != dbgDebugMode.dbgDesignMode)
         {
             throw new InvalidOperationException("Stop the debugger before reloading");
+        }
+
+        if (inPlace)
+        {
+            var node = FindProject(ToolWindows().SolutionExplorer.UIHierarchyItems.Item(1), project)
+                ?? throw new ArgumentException($"No project named '{project}' in Solution Explorer");
+            var target = node.Object as EnvDTE.Project ?? ((EnvDTE.ProjectItem)node.Object).SubProject;
+            InPlaceReload.Run(TheDTE(), target.UniqueName, dryRun);
+            return;
         }
 
         SelectProject(project);
@@ -351,7 +360,8 @@ public class Env
 
     public void ListCommands(string Query = "") => m_solution.ListCommands(Query);
 
-    public void Reload(string project, bool dryRun = false) => m_solution.Reload(project, dryRun);
+    public void Reload(string project, bool dryRun = false, bool inPlace = false)
+        => m_solution.Reload(project, dryRun, inPlace);
 
     public void Attach(string query = "", string type="Native", bool dryRun = false)
         => m_solution.Attach(query: query, type: type, dryRun: dryRun);
