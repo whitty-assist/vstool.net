@@ -17,6 +17,7 @@ interface Solution
 
     void GenerateCompileCommands();
     void ListCommands(string Query = "");
+    void Reload(string project, bool dryRun = false);
     void Attach(string query = "", string type="Native", bool dryRun = false);
 };
 
@@ -73,6 +74,68 @@ abstract class DTE : Solution
         ToolWindows().SolutionExplorer.UIHierarchyItems.Item(1).Select(vsUISelectionType.vsUISelectionTypeSelect);
 
         ExecuteCommand(ClangPowerToolsCommand);
+    }
+
+    private const string SolutionFolderKind = "{66A26720-8FB5-11D2-AA7E-00C04F688DDE}";
+
+    // Experimental: reload one project by unloading and reloading it
+    void Solution.Reload(string project, bool dryRun)
+    {
+        if (Debugger().CurrentMode != dbgDebugMode.dbgDesignMode)
+        {
+            throw new InvalidOperationException("Stop the debugger before reloading");
+        }
+
+        SelectProject(project);
+        if (dryRun)
+        {
+            Console.WriteLine($"Dry run - selected \"{project}\" but not reloading");
+            return;
+        }
+
+        ExecuteCommand("Project.UnloadProject");
+        try
+        {
+            // The tree changes on unload, so find the project again
+            SelectProject(project);
+            ExecuteCommand("Project.ReloadProject");
+        }
+        catch
+        {
+            Console.WriteLine($"\"{project}\" may be left unloaded - reload it from Solution Explorer");
+            throw;
+        }
+    }
+
+    private void SelectProject(string name)
+    {
+        var root = ToolWindows().SolutionExplorer.UIHierarchyItems.Item(1);
+        var item = FindProject(root, name)
+            ?? throw new ArgumentException($"No project named '{name}' in Solution Explorer");
+        item.Select(vsUISelectionType.vsUISelectionTypeSelect);
+    }
+
+    // Searches solution folders, but not the contents of projects
+    private static UIHierarchyItem? FindProject(UIHierarchyItem parent, string name)
+    {
+        var children = parent.UIHierarchyItems;
+        children.Expanded = true;
+        foreach (UIHierarchyItem child in children)
+        {
+            var project = child.Object as EnvDTE.Project ?? (child.Object as EnvDTE.ProjectItem)?.SubProject;
+            if (project?.Kind == SolutionFolderKind)
+            {
+                var found = FindProject(child, name);
+                if (found is not null)
+                    return found;
+            }
+            else if (string.Equals(child.Name, name, StringComparison.OrdinalIgnoreCase)
+                     || child.Name.StartsWith(name + " (", StringComparison.OrdinalIgnoreCase))
+            {
+                return child;
+            }
+        }
+        return null;
     }
 
     void Solution.ListCommands(string Query)
@@ -262,6 +325,8 @@ public class Env
     public void GenerateCompileCommands() => m_solution.GenerateCompileCommands();
 
     public void ListCommands(string Query = "") => m_solution.ListCommands(Query);
+
+    public void Reload(string project, bool dryRun = false) => m_solution.Reload(project, dryRun);
 
     public void Attach(string query = "", string type="Native", bool dryRun = false)
         => m_solution.Attach(query: query, type: type, dryRun: dryRun);

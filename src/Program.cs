@@ -170,6 +170,27 @@ sealed internal class Program
         }, solutionArgument, ifRequiredFlag, waitFlag, timeoutOption);
 
         ////////////////////////////////////////////////////////////////////////
+        var reloadCommand = new Command("reload", "Experimental: unload and reload one project.")
+        {
+            dryRunFlag
+        };
+        reloadCommand.AddArgument(solutionArgument);
+
+        var projectArgument = new Argument<string>(
+            name: "project",
+            description: "Name of the project, as shown in Solution Explorer.");
+        reloadCommand.AddArgument(projectArgument);
+        rootCommand.AddCommand(reloadCommand);
+
+        reloadCommand.SetHandler((solution, project, dryRun) => {
+            return WithEnv(solution, (env) => {
+                env.Reload(project, dryRun);
+                if (!dryRun)
+                    Console.WriteLine($"Reloaded {project}");
+            });
+        }, solutionArgument, projectArgument, dryRunFlag);
+
+        ////////////////////////////////////////////////////////////////////////
         var listCommandsCommand = new Command("list_commands", "list commands.")
         {
         };
