@@ -54,6 +54,21 @@ internal sealed class ReloadState
     public IReadOnlyList<string> Changed() =>
         Files().Where(f => !m_current.TryGetValue(f, out var since) || File.GetLastWriteTimeUtc(f) > since).ToList();
 
+    // Reloading projects one at a time is slow, so past this many it is better
+    // to reload the whole solution
+    private const int MaxProjects = 10;
+    private const int MaxPercent = 20;
+
+    public bool ShouldReloadSolution(IReadOnlyCollection<string> stale)
+    {
+        if (stale.Contains(m_solution, StringComparer.OrdinalIgnoreCase))
+            return true;
+
+        // A single project is always reloaded alone, however small the solution
+        var total = Files().Count() - 1;
+        return stale.Count > 1 && (stale.Count > MaxProjects || stale.Count * 100 > total * MaxPercent);
+    }
+
     public void MarkCurrent(string file, DateTime asOf) => m_current[file] = asOf;
 
     public void Save()

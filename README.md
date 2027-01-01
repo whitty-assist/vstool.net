@@ -20,8 +20,9 @@ to block until it has finished, failing after `--timeout` seconds (default 600).
     vstool.net reload --if-required build/project.sln
 
 Reloads, in the running Visual Studio, each project whose file has been written
-since Visual Studio started or since this command last reloaded it. If the
-solution file has changed the whole solution is closed and reopened. Use
+since Visual Studio started or since this command last reloaded it. The whole
+solution is closed and reopened instead if the solution file has changed, or if
+more than one project has changed and that is over 10 projects or 20% of them. Use
 `--dry-run` to see what it would do, or give a project name in place of
 `--if-required` to reload just that one. What has been reloaded is recorded
 under the `.vs` directory next to the solution.

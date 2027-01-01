@@ -132,9 +132,14 @@ abstract class DTE : Solution
             Console.WriteLine("Nothing to reload.");
         }
 
+        var wholeSolution = state.ShouldReloadSolution(stale);
         if (dryRun)
         {
-            stale.ForEach(f => Console.WriteLine($"Dry run - would reload for {f}"));
+            stale.ForEach(f => Console.WriteLine($"Dry run - changed: {f}"));
+            if (stale.Count > 0)
+            {
+                Console.WriteLine($"Dry run - would reload {(wholeSolution ? "the solution" : "each changed project")}");
+            }
             return;
         }
 
@@ -145,7 +150,7 @@ abstract class DTE : Solution
         }
         state.Save();
 
-        if (stale.Contains(state.Solution))
+        if (wholeSolution)
         {
             ReloadSolution(state.Solution);
             foreach (var file in state.Files())

@@ -52,6 +52,24 @@ public sealed class ReloadStateTests : IDisposable
     }
 
     [TestMethod]
+    [DataRow(100, 1, false)]
+    [DataRow(100, 10, false)]
+    [DataRow(100, 11, true)]
+    [DataRow(20, 4, false)]
+    [DataRow(20, 5, true)]
+    [DataRow(3, 1, false)]
+    public void ManyStaleProjectsReloadTheSolution(int total, int stale, bool expected)
+    {
+        var solution = Path.Combine(m_dir, "many.sln");
+        var names = Enumerable.Range(0, total).Select(i => $"p{i}.vcxproj").ToList();
+        File.WriteAllLines(solution, names.Select(n => $"Project(\"{{8BC9CEB8}}\") = \"p\", \"{n}\", \"{{1}}\""));
+        var paths = names.Select(n => Path.Combine(m_dir, n)).ToList();
+        paths.ForEach(p => File.WriteAllText(p, "<Project />"));
+
+        Assert.AreEqual(expected, ReloadState.Load(solution).ShouldReloadSolution(paths.Take(stale).ToList()));
+    }
+
+    [TestMethod]
     public void CorruptStateStartsAgain()
     {
         var solution = Solution();
