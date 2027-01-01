@@ -93,6 +93,9 @@ abstract class DTE : Solution
             return;
         }
 
+        // Unloading the startup project loses that setting, so keep it
+        var startup = SolutionBuild().StartupProjects as object[];
+
         ExecuteSelectionCommand("Project.UnloadProject");
         try
         {
@@ -104,6 +107,12 @@ abstract class DTE : Solution
         {
             Console.WriteLine($"\"{project}\" may be left unloaded - reload it from Solution Explorer");
             throw;
+        }
+
+        if (startup is { Length: > 0 })
+        {
+            // A single project has to be set as a string
+            SolutionBuild().StartupProjects = startup.Length == 1 ? startup[0] : startup;
         }
     }
 
