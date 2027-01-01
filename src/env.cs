@@ -93,12 +93,12 @@ abstract class DTE : Solution
             return;
         }
 
-        ExecuteCommand("Project.UnloadProject");
+        ExecuteSelectionCommand("Project.UnloadProject");
         try
         {
             // The tree changes on unload, so find the project again
             SelectProject(project);
-            ExecuteCommand("Project.ReloadProject");
+            ExecuteSelectionCommand("Project.ReloadProject");
         }
         catch
         {
@@ -107,9 +107,25 @@ abstract class DTE : Solution
         }
     }
 
+    // These commands act on the selection in the active window, so report
+    // what Visual Studio has selected if one can't be run
+    private void ExecuteSelectionCommand(string command)
+    {
+        if (!Commands().Item(command).IsAvailable)
+        {
+            var selected = string.Join(", ", ((object[])ToolWindows().SolutionExplorer.SelectedItems)
+                .Cast<UIHierarchyItem>().Select(i => $"'{i.Name}'"));
+            throw new InvalidOperationException(
+                $"{command} is not available. Selected: [{selected}], active window: '{TheDTE().ActiveWindow?.Caption}'");
+        }
+        ExecuteCommand(command);
+    }
+
     private void SelectProject(string name)
     {
-        var root = ToolWindows().SolutionExplorer.UIHierarchyItems.Item(1);
+        var explorer = ToolWindows().SolutionExplorer;
+        ((Window)explorer.Parent).Activate();
+        var root = explorer.UIHierarchyItems.Item(1);
         var item = FindProject(root, name)
             ?? throw new ArgumentException($"No project named '{name}' in Solution Explorer");
         item.Select(vsUISelectionType.vsUISelectionTypeSelect);
